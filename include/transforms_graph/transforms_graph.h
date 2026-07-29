@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include "transforms_graph/graph_search.h"
 
@@ -30,7 +31,7 @@ template <typename Transform, typename Frame = char,
 class TransformsGraph {
  public:
   /** Id/key used to store transforms in the Transforms map */
-  using TransformId = int;
+  using TransformId = size_t;
 
   /** Raw transforms */
   using Transforms = std::unordered_map<TransformId, Transform>;
@@ -474,20 +475,6 @@ class TransformsGraph {
   }
 
   /**
-   * @brief Compute a unique ID for a transform between two frames. The order matters (i.e., the ID
-   * for `T_a_b` will be different than `T_b_a`). Check `ComputeTransformId` for an order-agnostic
-   * ID.
-   *
-   * @param[in] parent Parent frame
-   * @param[in] child Child frame
-   *
-   * @return Unique ID for the transform
-   */
-  TransformId ComputeParentToChildId(Frame parent, Frame child) const {
-    return static_cast<TransformId>(parent) * max_frames_ + static_cast<TransformId>(child);
-  }
-
-  /**
    * @brief Check if the transform should be inverted (internally) when stored in the transform
    * graph
    *
@@ -503,19 +490,23 @@ class TransformsGraph {
 
   /**
    * @brief Compute a unique ID for a transform between two frames. The ID is independent of the
-   * order of the frames
+   * order of the frames.
    *
-   * @details The transform ID is computed as "aabb", where "aa" < "bb" (i.e., the frames are
-   * sorted)
+   * @details Frames are sorted before hashing to ensure order-independence. Uses std::hash to
+   * support frame types that are not castable to int (e.g., std::string).
    *
    * @param[in] parent Parent frame
    * @param[in] child Child frame
    *
-   * @return Unique ID for the transform, which is in the form "aabb", where "aa" < "bb"
+   * @return Unique ID for the transform
    */
   TransformId ComputeTransformId(Frame parent, Frame child) const {
-    return ShouldInvertFrames(parent, child) ? ComputeParentToChildId(child, parent)
-                                             : ComputeParentToChildId(parent, child);
+    Frame f1 = parent;
+    Frame f2 = child;
+    if (f1 > f2) std::swap(f1, f2);
+    size_t h1 = std::hash<Frame>{}(f1);
+    size_t h2 = std::hash<Frame>{}(f2);
+    return h1 ^ (h2 + 0x9e3779b9 + (h1 << 6) + (h1 >> 2));
   }
 
   /** Maximum number of frames expected to be in the graph */
